@@ -3,7 +3,15 @@
 Exposes /healthz, /v1/message, /v1/stream (SSE), /v1/webhooks/*, and /v1/approvals/*.
 """
 
+import asyncio
+import hashlib
+import hmac
 import json
+import logging
+import os
+import time
+import urllib.error
+import urllib.request
 from typing import Any, AsyncIterator, Dict, Optional
 
 from contracts.models import ApprovalResponse, Response, SurfaceContext
@@ -14,6 +22,123 @@ from pydantic import BaseModel, Field
 from surfaces_telegram_slack.adapter_registry import get_adapter_instance
 
 from api.idempotency import IdempotencyStore, InMemoryIdempotencyStore
+
+logger = logging.getLogger(__name__)
+
+
+def _verify_telegram_secret(secret_header: Optional[str]) -> Optional[JSONResponse]:
+    """Verify Telegram webhook secret token when TELEGRAM_WEBHOOK_SECRET is configured."""
+    expected = os.getenv("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not expected:
+        return None
+    if not secret_header or not hmac.compare_digest(secret_header, expected):
+        return JSONResponse(
+            status_code=401,
+            content={"error": "Invalid or missing Telegram webhook secret token."},
+        )
+    return None
+
+
+def _verify_slack_signature(
+    raw_body: bytes,
+    timestamp_header: Optional[str],
+    signature_header: Optional[str],
+) -> Optional[JSONResponse]:
+    """Verify Slack HMAC-SHA256 signature when SLACK_SIGNING_SECRET is configured."""
+    secret = os.getenv("SLACK_SIGNING_SECRET", "").strip()
+    if not secret:
+        return None
+    if not timestamp_header or not signature_header:
+        return JSONResponse(
+            status_code=401,
+            content={"error": "Missing Slack signature headers."},
+        )
+    try:
+        req_ts = int(timestamp_header)
+    except ValueError:
+        return JSONResponse(
+            status_code=401,
+            content={"error": "Invalid Slack request timestamp."},
+        )
+    if abs(time.time() - req_ts) > 300:
+        return JSONResponse(
+            status_code=401,
+            content={"error": "Stale Slack request timestamp."},
+        )
+
+    base_string = f"v0:{timestamp_header}:{raw_body.decode('utf-8', errors='replace')}"
+    computed = "v0=" + hmac.new(
+        secret.encode("utf-8"),
+        base_string.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(computed, signature_header):
+        return JSONResponse(
+            status_code=401,
+            content={"error": "Invalid Slack request signature."},
+        )
+    return None
+
+
+def _post_json_sync(
+    url: str,
+    payload: Dict[str, Any],
+    headers: Optional[Dict[str, str]] = None,
+    timeout: float = 10.0,
+) -> Dict[str, Any]:
+    """Send a JSON POST request using stdlib urllib (used for optional live delivery)."""
+    req_headers = {"Content-Type": "application/json", **(headers or {})}
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=req_headers,
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        body = resp.read().decode("utf-8")
+        return json.loads(body) if body else {"ok": True}
+
+
+async def _deliver_telegram_outbound(
+    chat_id: str,
+    formatted_outbound: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Deliver outbound payload to Telegram Bot API if TELEGRAM_BOT_TOKEN is configured."""
+    token = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
+    if not token:
+        return None
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    payload = {k: v for k, v in formatted_outbound.items() if k != "method" and v is not None}
+    payload["chat_id"] = chat_id
+    try:
+        api_resp = await asyncio.to_thread(_post_json_sync, url, payload)
+        if not api_resp.get("ok", True):
+            return {"delivered": False, "error": str(api_resp.get("description", "Telegram API error"))}
+        return {"delivered": True}
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        logger.warning("Telegram outbound delivery failed: %s", exc)
+        return {"delivered": False, "error": str(exc)}
+
+
+async def _deliver_slack_outbound(
+    channel: str,
+    formatted_outbound: Dict[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Deliver outbound payload to Slack chat.postMessage if SLACK_BOT_TOKEN is configured."""
+    token = os.getenv("SLACK_BOT_TOKEN", "").strip()
+    if not token:
+        return None
+    url = "https://slack.com/api/chat.postMessage"
+    payload = {**formatted_outbound, "channel": channel}
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        api_resp = await asyncio.to_thread(_post_json_sync, url, payload, headers)
+        if not api_resp.get("ok", True):
+            return {"delivered": False, "error": str(api_resp.get("error", "Slack API error"))}
+        return {"delivered": True}
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        logger.warning("Slack outbound delivery failed: %s", exc)
+        return {"delivered": False, "error": str(exc)}
 
 
 class MessageRequest(BaseModel):
@@ -109,12 +234,24 @@ def create_app(
     async def telegram_webhook(
         request: Request,
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+        tg_secret: Optional[str] = Header(None, alias="X-Telegram-Bot-Api-Secret-Token"),
     ) -> Any:
         """Ingress webhook for Telegram updates with idempotency deduplication."""
-        data = await request.json()
+        auth_err = _verify_telegram_secret(tg_secret)
+        if auth_err is not None:
+            return auth_err
+
+        raw_body = await request.body()
+        try:
+            data = json.loads(raw_body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JSONResponse(status_code=400, content={"error": "Invalid JSON payload."})
+        if not isinstance(data, dict):
+            return JSONResponse(status_code=400, content={"error": "Payload must be a JSON object."})
+
         adapter = get_adapter_instance("telegram")
         parsed = adapter.parse_inbound(data)
-        message = data.get("message", {})
+        message = data.get("message", {}) if isinstance(data.get("message"), dict) else {}
 
         # Idempotency resolution: update_id -> message_id -> Idempotency-Key header
         idem_key: Optional[str] = None
@@ -152,10 +289,12 @@ def create_app(
             is_interactive=parsed["is_interactive"],
             supports_markdown=parsed["supports_markdown"],
         )
+        formatted_outbound = adapter.format_outbound(resp, surface_context=surface_ctx)
         resp_dict = resp.model_dump(mode="json")
-        resp_dict["formatted_outbound"] = adapter.format_outbound(
-            resp, surface_context=surface_ctx
-        )
+        resp_dict["formatted_outbound"] = formatted_outbound
+        delivery = await _deliver_telegram_outbound(chat_id, formatted_outbound)
+        if delivery is not None:
+            resp_dict["delivery"] = delivery
         if idem_key:
             await app_idempotency.set(idem_key, resp_dict)
         return resp_dict
@@ -164,9 +303,22 @@ def create_app(
     async def slack_webhook(
         request: Request,
         idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
+        slack_timestamp: Optional[str] = Header(None, alias="X-Slack-Request-Timestamp"),
+        slack_signature: Optional[str] = Header(None, alias="X-Slack-Signature"),
     ) -> Any:
         """Ingress webhook for Slack Events API with idempotency deduplication."""
-        data = await request.json()
+        raw_body = await request.body()
+        sig_err = _verify_slack_signature(raw_body, slack_timestamp, slack_signature)
+        if sig_err is not None:
+            return sig_err
+
+        try:
+            data = json.loads(raw_body)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return JSONResponse(status_code=400, content={"error": "Invalid JSON payload."})
+        if not isinstance(data, dict):
+            return JSONResponse(status_code=400, content={"error": "Payload must be a JSON object."})
+
         adapter = get_adapter_instance("slack")
         parsed = adapter.parse_inbound(data)
 
@@ -174,7 +326,7 @@ def create_app(
         if "challenge" in parsed or data.get("type") == "url_verification":
             return {"challenge": parsed.get("challenge", data.get("challenge"))}
 
-        event = data.get("event", {})
+        event = data.get("event", {}) if isinstance(data.get("event"), dict) else {}
 
         # Idempotency resolution: event_id -> client_msg_id -> Idempotency-Key header
         idem_key: Optional[str] = None
@@ -208,10 +360,12 @@ def create_app(
             is_interactive=parsed["is_interactive"],
             supports_markdown=parsed["supports_markdown"],
         )
+        formatted_outbound = adapter.format_outbound(resp, surface_context=surface_ctx)
         resp_dict = resp.model_dump(mode="json")
-        resp_dict["formatted_outbound"] = adapter.format_outbound(
-            resp, surface_context=surface_ctx
-        )
+        resp_dict["formatted_outbound"] = formatted_outbound
+        delivery = await _deliver_slack_outbound(channel, formatted_outbound)
+        if delivery is not None:
+            resp_dict["delivery"] = delivery
         if idem_key:
             await app_idempotency.set(idem_key, resp_dict)
         return resp_dict
