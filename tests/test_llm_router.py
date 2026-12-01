@@ -232,7 +232,9 @@ class TestLLMRouterNormalRoute:
         decision = await router.route(
             envelope=_make_envelope("URGENT: production outage", surface_type="slack"),
             session_state=_make_session(),
-            surface_policy=_make_policy(default_autonomy="supervised", urgency="high", is_urgent=True),
+            surface_policy=_make_policy(
+                default_autonomy="supervised", urgency="high", is_urgent=True
+            ),
             memory_context=[],
         )
         assert decision.persona == "ops"
@@ -452,7 +454,9 @@ class TestPromptConstruction:
         prompt = _build_prompt(
             envelope=_make_envelope(),
             session_state=_make_session(),
-            surface_policy=_make_policy(default_autonomy="supervised", urgency="high", is_urgent=True),
+            surface_policy=_make_policy(
+                default_autonomy="supervised", urgency="high", is_urgent=True
+            ),
             memory_context=[],
         )
         assert "autonomy_ceiling=supervised" in prompt
@@ -609,16 +613,20 @@ class TestEdgeCases:
     @pytest.mark.asyncio
     async def test_json_string_with_whitespace(self) -> None:
         """JSON string response with leading/trailing whitespace is handled."""
-        json_str = "  \n" + json.dumps(
-            {
-                "persona": "ops",
-                "tool_scope": ["echo"],
-                "autonomy": "supervised",
-                "urgency": "high",
-                "confidence": 0.95,
-                "reasoning": "Ops task.",
-            }
-        ) + "  \n"
+        json_str = (
+            "  \n"
+            + json.dumps(
+                {
+                    "persona": "ops",
+                    "tool_scope": ["echo"],
+                    "autonomy": "supervised",
+                    "urgency": "high",
+                    "confidence": 0.95,
+                    "reasoning": "Ops task.",
+                }
+            )
+            + "  \n"
+        )
         fake = FakeLLMProvider(response=json_str)
         router = LLMRouter(llm_provider=fake)
         decision = await router.route(
@@ -651,6 +659,7 @@ class TestRouterRegistryIntegration:
         # This will try to use LLMProviderRegistry.get("default"), which needs
         # mock defaults registered first.
         from personas_runtime.base import LLMProviderRegistry
+
         LLMProviderRegistry.register_defaults()
         router = RouterRegistry.get("llm")
         assert isinstance(router, LLMRouter)

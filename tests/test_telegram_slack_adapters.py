@@ -516,9 +516,7 @@ class TestOutboundSurfaceCapabilities:
         resp = Response(
             reply_text="Check **bold** and `code` and [link](https://example.com)",
             persona_used="coder",
-            route_decision=RouteDecision(
-                persona="coder", confidence=0.9, reasoning="Test"
-            ),
+            route_decision=RouteDecision(persona="coder", confidence=0.9, reasoning="Test"),
             routing_explanation="Summoned **coder**",
             session_id="s1",
             status="complete",
@@ -539,9 +537,7 @@ class TestOutboundSurfaceCapabilities:
         resp = Response(
             reply_text="Check **bold** and `code`",
             persona_used="coder",
-            route_decision=RouteDecision(
-                persona="coder", confidence=0.9, reasoning="Test"
-            ),
+            route_decision=RouteDecision(persona="coder", confidence=0.9, reasoning="Test"),
             routing_explanation="Summoned coder",
             session_id="s1",
             status="complete",
@@ -559,9 +555,7 @@ class TestOutboundSurfaceCapabilities:
         resp = Response(
             reply_text="Hello **world**",
             persona_used="coder",
-            route_decision=RouteDecision(
-                persona="coder", confidence=0.9, reasoning="Test"
-            ),
+            route_decision=RouteDecision(persona="coder", confidence=0.9, reasoning="Test"),
             routing_explanation="Summoned coder",
             session_id="s1",
             status="complete",
@@ -621,7 +615,9 @@ class TestWebhookAdapterIntegration:
 
         event_res = client.post(
             "/v1/webhooks/slack",
-            json=_make_slack_event_payload(user="U55", text="<@UBOT> hi", channel="C99", event_id="Ev99"),
+            json=_make_slack_event_payload(
+                user="U55", text="<@UBOT> hi", channel="C99", event_id="Ev99"
+            ),
         )
         assert event_res.status_code == 200
         body = event_res.json()

@@ -67,11 +67,14 @@ def _verify_slack_signature(
         )
 
     base_string = f"v0:{timestamp_header}:{raw_body.decode('utf-8', errors='replace')}"
-    computed = "v0=" + hmac.new(
-        secret.encode("utf-8"),
-        base_string.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+    computed = (
+        "v0="
+        + hmac.new(
+            secret.encode("utf-8"),
+            base_string.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+    )
     if not hmac.compare_digest(computed, signature_header):
         return JSONResponse(
             status_code=401,
@@ -113,7 +116,10 @@ async def _deliver_telegram_outbound(
     try:
         api_resp = await asyncio.to_thread(_post_json_sync, url, payload)
         if not api_resp.get("ok", True):
-            return {"delivered": False, "error": str(api_resp.get("description", "Telegram API error"))}
+            return {
+                "delivered": False,
+                "error": str(api_resp.get("description", "Telegram API error")),
+            }
         return {"delivered": True}
     except (urllib.error.URLError, OSError, ValueError) as exc:
         logger.warning("Telegram outbound delivery failed: %s", exc)
@@ -247,7 +253,9 @@ def create_app(
         except (json.JSONDecodeError, UnicodeDecodeError):
             return JSONResponse(status_code=400, content={"error": "Invalid JSON payload."})
         if not isinstance(data, dict):
-            return JSONResponse(status_code=400, content={"error": "Payload must be a JSON object."})
+            return JSONResponse(
+                status_code=400, content={"error": "Payload must be a JSON object."}
+            )
 
         adapter = get_adapter_instance("telegram")
         parsed = adapter.parse_inbound(data)
@@ -317,7 +325,9 @@ def create_app(
         except (json.JSONDecodeError, UnicodeDecodeError):
             return JSONResponse(status_code=400, content={"error": "Invalid JSON payload."})
         if not isinstance(data, dict):
-            return JSONResponse(status_code=400, content={"error": "Payload must be a JSON object."})
+            return JSONResponse(
+                status_code=400, content={"error": "Payload must be a JSON object."}
+            )
 
         adapter = get_adapter_instance("slack")
         parsed = adapter.parse_inbound(data)

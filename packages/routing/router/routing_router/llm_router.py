@@ -192,7 +192,7 @@ def _build_prompt(
     lines.append("=== FEW-SHOT ROUTING EXAMPLES ===")
     for i, ex in enumerate(_FEW_SHOT_EXEMPLARS, 1):
         lines.append(
-            f"Example {i}: surface={ex['surface']} | message=\"{ex['message']}\"\n"
+            f'Example {i}: surface={ex["surface"]} | message="{ex["message"]}"\n'
             f"Decision: {json.dumps(ex['decision'])}"
         )
     lines.append("")
@@ -352,9 +352,7 @@ class LLMRouter:
         if isinstance(raw, LLMResponse):
             extracted = raw.parsed if raw.parsed is not None else raw.payload
             if extracted is None:
-                raise ValueError(
-                    "LLMRouter: LLMResponse contains no parsed, payload, or text data"
-                )
+                raise ValueError("LLMRouter: LLMResponse contains no parsed, payload, or text data")
             raw = extracted
 
         if isinstance(raw, RouteDecision):
@@ -364,14 +362,10 @@ class LLMRouter:
         elif isinstance(raw, str):
             parsed_dict = json.loads(raw.strip())
             if not isinstance(parsed_dict, dict):
-                raise ValueError(
-                    f"LLMRouter: expected JSON object, got {type(parsed_dict)}"
-                )
+                raise ValueError(f"LLMRouter: expected JSON object, got {type(parsed_dict)}")
             decision = RouteDecision(**parsed_dict)
         else:
-            raise ValueError(
-                f"LLMRouter: unexpected response type from LLMProvider: {type(raw)}"
-            )
+            raise ValueError(f"LLMRouter: unexpected response type from LLMProvider: {type(raw)}")
 
         # Enforce autonomy ceiling from surface policy
         capped_autonomy = _cap_autonomy(decision.autonomy, surface_policy.default_autonomy)

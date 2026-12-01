@@ -69,9 +69,7 @@ class RedisSessionManager:
                 metadata=dict(data.get("metadata", {})),
             )
         except RedisError as e:
-            raise RuntimeError(
-                f"Redis error while getting session '{session_id}': {e}"
-            ) from e
+            raise RuntimeError(f"Redis error while getting session '{session_id}': {e}") from e
 
     async def update_session(self, session_id: str, updates: Dict[str, Any]) -> None:
         """Update session key-values with metadata merge in a transaction."""
@@ -104,9 +102,7 @@ class RedisSessionManager:
                     ) from e
                 continue
             except RedisError as e:
-                raise RuntimeError(
-                    f"Redis error while updating session '{session_id}': {e}"
-                ) from e
+                raise RuntimeError(f"Redis error while updating session '{session_id}': {e}") from e
 
     async def append_turn(
         self,
@@ -162,9 +158,7 @@ class RedisSessionManager:
         try:
             await self._client.delete(key)
         except RedisError as e:
-            raise RuntimeError(
-                f"Redis error while deleting session '{session_id}': {e}"
-            ) from e
+            raise RuntimeError(f"Redis error while deleting session '{session_id}': {e}") from e
 
     async def close(self) -> None:
         """Close the underlying Redis client connection."""

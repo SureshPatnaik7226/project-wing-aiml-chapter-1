@@ -32,9 +32,7 @@ def _sign_slack_request(secret: str, timestamp: str, body: bytes) -> str:
 
 
 class TestTelegramWebhookEndToEnd:
-    def test_end_to_end_pipeline_and_mocked_delivery(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_end_to_end_pipeline_and_mocked_delivery(self, monkeypatch: pytest.MonkeyPatch) -> None:
         sent_requests: List[Dict[str, Any]] = []
 
         def fake_post(
@@ -82,9 +80,7 @@ class TestTelegramWebhookEndToEnd:
         assert replay.headers.get("X-Idempotent-Replay") == "true"
         assert len(sent_requests) == 1
 
-    def test_telegram_secret_token_enforcement(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_telegram_secret_token_enforcement(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "top-secret-token")
         client = TestClient(create_app(pipeline=create_pipeline()))
 
@@ -119,7 +115,10 @@ class TestTelegramWebhookEndToEnd:
         client = TestClient(create_app(pipeline=create_pipeline()))
         res = client.post(
             "/v1/webhooks/telegram",
-            json={"update_id": 77, "message": {"text": "hello", "from": {"id": 1}, "chat": {"id": 2}}},
+            json={
+                "update_id": 77,
+                "message": {"text": "hello", "from": {"id": 1}, "chat": {"id": 2}},
+            },
         )
         assert res.status_code == 200
         body = res.json()
@@ -140,9 +139,7 @@ class TestTelegramWebhookEndToEnd:
 
 
 class TestSlackWebhookEndToEnd:
-    def test_end_to_end_pipeline_and_mocked_delivery(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_end_to_end_pipeline_and_mocked_delivery(self, monkeypatch: pytest.MonkeyPatch) -> None:
         sent_requests: List[Dict[str, Any]] = []
 
         def fake_post(
@@ -278,4 +275,3 @@ class TestSlackWebhookEndToEnd:
             headers={"Content-Type": "application/json"},
         )
         assert bad_json.status_code == 400
-

@@ -190,8 +190,14 @@ class TelegramAdapter:
                 "reply_markup": {
                     "inline_keyboard": [
                         [
-                            {"text": "✅ Approve", "callback_data": f"appr:{response.pending_approval.request_id}:approve"},
-                            {"text": "❌ Deny", "callback_data": f"appr:{response.pending_approval.request_id}:deny"},
+                            {
+                                "text": "✅ Approve",
+                                "callback_data": f"appr:{response.pending_approval.request_id}:approve",
+                            },
+                            {
+                                "text": "❌ Deny",
+                                "callback_data": f"appr:{response.pending_approval.request_id}:deny",
+                            },
                         ]
                     ]
                 },
@@ -202,11 +208,7 @@ class TelegramAdapter:
             if use_markdown
             else _strip_markdown(response.routing_explanation)
         )
-        body = (
-            response.reply_text
-            if use_markdown
-            else _strip_markdown(response.reply_text)
-        )
+        body = response.reply_text if use_markdown else _strip_markdown(response.reply_text)
         text = f"{explanation}\n\n{body}"
         return {
             "method": "sendMessage",
@@ -386,11 +388,7 @@ class SlackAdapter:
             if use_markdown
             else _strip_markdown(response.routing_explanation)
         )
-        body_text = (
-            response.reply_text
-            if use_markdown
-            else _strip_markdown(response.reply_text)
-        )
+        body_text = response.reply_text if use_markdown else _strip_markdown(response.reply_text)
         return {
             "text": body_text,
             "blocks": [

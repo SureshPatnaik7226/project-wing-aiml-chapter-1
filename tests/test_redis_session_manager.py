@@ -261,7 +261,9 @@ class TestRedisSessionManagerErrors:
 
     async def test_redis_error_wrapped_on_get(self, monkeypatch: pytest.MonkeyPatch) -> None:
         mgr = await _make_manager()
-        monkeypatch.setattr(mgr._client, "get", AsyncMock(side_effect=redis.RedisError("Connection reset")))
+        monkeypatch.setattr(
+            mgr._client, "get", AsyncMock(side_effect=redis.RedisError("Connection reset"))
+        )
 
         with pytest.raises(RuntimeError) as exc_info:
             await mgr.get_session("sess-err")
@@ -279,7 +281,9 @@ class TestRedisSessionManagerErrors:
         assert "Redis error" in str(exc_info.value)
         assert isinstance(exc_info.value.__cause__, redis.RedisError)
 
-    async def test_redis_error_wrapped_on_append_turn(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def test_redis_error_wrapped_on_append_turn(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         mgr = await _make_manager()
         mock_pipe = MagicMock()
         mock_pipe.__aenter__.side_effect = redis.RedisError("Append failed")

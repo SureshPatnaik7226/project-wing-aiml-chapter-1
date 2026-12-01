@@ -6,6 +6,7 @@ Provides a ``SessionManager`` protocol, three concrete backends
 (in-memory, Redis, PostgreSQL), TTL-based inactivity expiration,
 and a sliding conversation window to bound prompt size.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -513,4 +514,3 @@ class SessionManagerRegistry:
         cls.register("unset", lambda **kwargs: InMemorySessionManager(**kwargs))
         cls.register("redis", lambda **kwargs: _RedisSessionManager(**kwargs))
         cls.register("postgres", lambda **kwargs: PostgresSessionManager(**kwargs))
-
