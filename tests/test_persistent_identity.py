@@ -133,3 +133,45 @@ def test_empty_file_treated_as_no_links(tmp_path: Path) -> None:
     resolver = PersistentIdentityResolver(str(config_file))
     user_id = resolver.resolve_user("cli", "user1")
     assert user_id == "usr-cli-user1"
+
+
+@pytest.mark.asyncio
+async def test_pipeline_link_command_links_cross_surface_accounts(tmp_path: Path) -> None:
+    """/link <surface> <external_id> in OrchestratorPipeline links accounts persistently."""
+    from orchestrator.pipeline import create_pipeline
+
+    config_file = tmp_path / "links.yaml"
+    resolver = PersistentIdentityResolver(str(config_file))
+    pipeline = create_pipeline()
+    pipeline.identity_resolver = resolver
+
+    # Telegram user invokes /link slack U_ALICE
+    resp = await pipeline.process(
+        raw_input="/link slack U_ALICE",
+        surface_type="telegram",
+        external_user_id="42",
+        session_id="tg-1",
+    )
+    assert resp.status == "complete"
+    assert "slack:U_ALICE" in resp.reply_text
+    assert resolver.resolve_user("slack", "U_ALICE") == "usr-telegram-42"
+
+    # Conflicting link to a different canonical user returns error Response
+    conflict = await pipeline.process(
+        raw_input="/link slack U_ALICE",
+        surface_type="cli",
+        external_user_id="bob",
+        session_id="cli-1",
+    )
+    assert conflict.status == "error"
+    assert "Account link failed" in conflict.reply_text
+
+    # Invalid usage returns helpful error
+    bad_usage = await pipeline.process(
+        raw_input="/link",
+        surface_type="cli",
+        external_user_id="bob",
+        session_id="cli-1",
+    )
+    assert bad_usage.status == "error"
+    assert "Usage:" in bad_usage.reply_text

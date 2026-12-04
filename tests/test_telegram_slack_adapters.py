@@ -623,3 +623,89 @@ class TestWebhookAdapterIntegration:
         body = event_res.json()
         assert "blocks" in body["formatted_outbound"]
         assert body["formatted_outbound"]["blocks"][1]["text"]["type"] == "mrkdwn"
+
+    def test_telegram_webhook_approval_callback_routes_and_formats_edit(self) -> None:
+        from unittest.mock import AsyncMock
+
+        from api.main import create_app
+        from contracts.models import ApprovalResponse, ToolResult
+        from fastapi.testclient import TestClient
+
+        mock_pipeline = AsyncMock()
+        mock_pipeline.approval_manager.submit_decision.return_value = ApprovalResponse(
+            approved=True,
+            approver="telegram:99",
+            pending=False,
+        )
+        mock_pipeline.approval_manager.execution_results = {
+            "req-123": ToolResult(
+                call_id="c1",
+                tool_name="destructive_wipe",
+                ok=True,
+                output={"wiped": True},
+            )
+        }
+
+        client = TestClient(create_app(pipeline=mock_pipeline))
+        res = client.post(
+            "/v1/webhooks/telegram",
+            json={
+                "callback_query": {
+                    "data": "appr:req-123:approve",
+                    "from": {"id": 99},
+                    "message": {"message_id": 500, "chat": {"id": 777}},
+                }
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "approved"
+        assert body["tool_result"]["ok"] is True
+        assert body["edit_message"]["method"] == "editMessageText"
+        assert body["edit_message"]["chat_id"] == 777
+        assert body["edit_message"]["message_id"] == 500
+        assert "Approved" in body["edit_message"]["text"]
+
+        bad = client.post(
+            "/v1/webhooks/telegram",
+            json={"callback_query": {"data": "invalid", "from": {"id": 99}}},
+        )
+        assert bad.status_code == 400
+
+    def test_slack_webhook_block_actions_form_encoded_routes_and_formats_update(self) -> None:
+        import json
+        from unittest.mock import AsyncMock
+        from urllib.parse import urlencode
+
+        from api.main import create_app
+        from contracts.models import ApprovalResponse
+        from fastapi.testclient import TestClient
+
+        mock_pipeline = AsyncMock()
+        mock_pipeline.approval_manager.submit_decision.return_value = ApprovalResponse(
+            approved=False,
+            approver="slack:U999",
+            pending=False,
+        )
+        mock_pipeline.approval_manager.execution_results = {}
+
+        client = TestClient(create_app(pipeline=mock_pipeline))
+        slack_payload = {
+            "type": "block_actions",
+            "user": {"id": "U999"},
+            "channel": {"id": "C222"},
+            "message": {"ts": "1730000000.000100"},
+            "actions": [{"action_id": "approval_deny", "value": "appr:req-456:deny"}],
+        }
+        res = client.post(
+            "/v1/webhooks/slack",
+            content=urlencode({"payload": json.dumps(slack_payload)}),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["status"] == "denied"
+        assert body["update_message"]["method"] == "chat.update"
+        assert body["update_message"]["channel"] == "C222"
+        assert body["update_message"]["ts"] == "1730000000.000100"
+        assert "Denied" in body["update_message"]["text"]

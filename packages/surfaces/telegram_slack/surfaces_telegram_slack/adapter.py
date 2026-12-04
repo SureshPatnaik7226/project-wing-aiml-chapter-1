@@ -80,7 +80,7 @@ class CallbackCapableAdapter(Protocol):
 # ---------------------------------------------------------------------------
 
 #: Bot commands recognised as first-class actions in Telegram.
-_TELEGRAM_COMMANDS: frozenset[str] = frozenset({"/start", "/reset"})
+_TELEGRAM_COMMANDS: frozenset[str] = frozenset({"/start", "/reset", "/link"})
 
 
 def _extract_telegram_command(text: str) -> Optional[str]:
@@ -244,6 +244,40 @@ class TelegramAdapter:
             "surface": "telegram",
         }
 
+    def format_callback_update(
+        self,
+        decision_record: Dict[str, Any],
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Format an ``editMessageText`` payload reflecting the approval outcome."""
+        status = decision_record.get("status", "unknown")
+        req_id = decision_record.get("request_id", "")
+        approver = decision_record.get("approver_id", "user")
+
+        if status == "not_found":
+            text = f"⚠️ Approval request `{req_id}` was not found or already resolved."
+        elif status == "approved":
+            text = f"✅ Approved by {approver} (request {req_id})."
+            tool_res = decision_record.get("tool_result")
+            if isinstance(tool_res, dict):
+                if tool_res.get("ok"):
+                    text += f"\nResult: {tool_res.get('output', 'executed')}"
+                elif tool_res.get("error"):
+                    text += f"\nExecution error: {tool_res['error']}"
+        else:
+            text = f"❌ Denied by {approver} (request {req_id})."
+
+        update: Dict[str, Any] = {"method": "editMessageText", "text": text}
+        if isinstance(payload, dict):
+            msg = payload.get("callback_query", {}).get("message", {})
+            if isinstance(msg, dict):
+                chat = msg.get("chat", {})
+                if isinstance(chat, dict) and chat.get("id") is not None:
+                    update["chat_id"] = chat["id"]
+                if msg.get("message_id") is not None:
+                    update["message_id"] = msg["message_id"]
+        return update
+
 
 # ---------------------------------------------------------------------------
 # Slack
@@ -300,15 +334,17 @@ class SlackAdapter:
 
         # ── 2. Normal event callback ──────────────────────────────────────────
         event: Dict[str, Any] = payload.get("event", payload)
+        text = str(event.get("text", ""))
 
         return {
             "surface_type": "slack",
             "external_user_id": str(event.get("user", "slack-user")),
-            "text": str(event.get("text", "")),
+            "text": text,
             "client_id": "slack-bot-gateway",
             "channel_id": str(event.get("channel", "C001")),
             "is_interactive": True,
             "supports_markdown": self.SUPPORTS_MARKDOWN,
+            "command": _extract_telegram_command(text),
             "raw_event": payload,
         }
 
@@ -431,3 +467,45 @@ class SlackAdapter:
             "user_id": str(user_info.get("id", "slack-user")),
             "surface": "slack",
         }
+
+    def format_callback_update(
+        self,
+        decision_record: Dict[str, Any],
+        payload: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Format a Slack ``chat.update`` payload reflecting the approval outcome."""
+        status = decision_record.get("status", "unknown")
+        req_id = decision_record.get("request_id", "")
+        approver = decision_record.get("approver_id", "user")
+
+        if status == "not_found":
+            text = f"⚠️ Approval request `{req_id}` was not found or already resolved."
+        elif status == "approved":
+            text = f"✅ *Approved* by `{approver}` (request `{req_id}`)."
+            tool_res = decision_record.get("tool_result")
+            if isinstance(tool_res, dict):
+                if tool_res.get("ok"):
+                    text += f"\n*Result:* `{tool_res.get('output', 'executed')}`"
+                elif tool_res.get("error"):
+                    text += f"\n*Execution error:* {tool_res['error']}"
+        else:
+            text = f"❌ *Denied* by `{approver}` (request `{req_id}`)."
+
+        update: Dict[str, Any] = {
+            "method": "chat.update",
+            "text": text,
+            "blocks": [
+                {
+                    "type": "section",
+                    "text": {"type": "mrkdwn", "text": text},
+                }
+            ],
+        }
+        if isinstance(payload, dict):
+            channel = payload.get("channel", {})
+            if isinstance(channel, dict) and channel.get("id"):
+                update["channel"] = channel["id"]
+            msg = payload.get("message", {})
+            if isinstance(msg, dict) and msg.get("ts"):
+                update["ts"] = msg["ts"]
+        return update

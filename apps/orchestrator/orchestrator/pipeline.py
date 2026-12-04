@@ -181,6 +181,17 @@ class OrchestratorPipeline:
             metadata=metadata,
         )
 
+        # 2b. Handle /link identity account-linking command (Issue #22)
+        stripped_text = envelope.raw_text.strip()
+        if stripped_text == "/link" or stripped_text.startswith("/link "):
+            return self._handle_link_command(
+                text=stripped_text,
+                surface_type=surface_type,
+                external_user_id=external_user_id,
+                canonical_user_id=canonical_user_id,
+                session_id=envelope.session_id,
+            )
+
         # 3. Surface Policy Evaluation (B1)
         policy_eval = self.surface_policy.evaluate(
             surface_ctx=envelope.surface_context, text=envelope.raw_text
@@ -292,6 +303,85 @@ class OrchestratorPipeline:
                 "surface_type": surface_type,
                 "confidence": decision.confidence,
                 "autonomy": decision.autonomy,
+            },
+        )
+
+    def _handle_link_command(
+        self,
+        text: str,
+        surface_type: str,
+        external_user_id: str,
+        canonical_user_id: str,
+        session_id: str,
+    ) -> Response:
+        """Handle ``/link <surface> <external_id>`` or ``/link <canonical_user_id>``."""
+        link_fn = getattr(self.identity_resolver, "link_account", None)
+        decision = RouteDecision(
+            persona="ops",
+            tool_scope=[],
+            autonomy="read_only",
+            confidence=1.0,
+            reasoning="Handled /link identity account-linking command.",
+        )
+        explanation = "Identity command: /link"
+
+        if not callable(link_fn):
+            return Response(
+                reply_text="Account linking is not supported by the active identity resolver.",
+                persona_used="ops",
+                route_decision=decision,
+                routing_explanation=explanation,
+                session_id=session_id,
+                status="error",
+            )
+
+        parts = text.split()
+        if len(parts) == 3:
+            target_surface, target_external_id = parts[1].lower(), parts[2]
+            target_canonical = canonical_user_id
+        elif len(parts) == 2:
+            target_surface, target_external_id = surface_type.lower(), external_user_id
+            target_canonical = parts[1]
+        else:
+            return Response(
+                reply_text="Usage: /link <surface> <external_id> or /link <canonical_user_id>",
+                persona_used="ops",
+                route_decision=decision,
+                routing_explanation=explanation,
+                session_id=session_id,
+                status="error",
+            )
+
+        try:
+            link_fn(
+                surface=target_surface,
+                external_id=target_external_id,
+                canonical_user_id=target_canonical,
+            )
+        except ValueError as exc:
+            return Response(
+                reply_text=f"Account link failed: {exc}",
+                persona_used="ops",
+                route_decision=decision,
+                routing_explanation=explanation,
+                session_id=session_id,
+                status="error",
+            )
+
+        return Response(
+            reply_text=(
+                f"Linked {target_surface}:{target_external_id} "
+                f"to canonical user '{target_canonical}'."
+            ),
+            persona_used="ops",
+            route_decision=decision,
+            routing_explanation=explanation,
+            session_id=session_id,
+            status="complete",
+            metadata={
+                "linked_surface": target_surface,
+                "linked_external_id": target_external_id,
+                "canonical_user_id": target_canonical,
             },
         )
 

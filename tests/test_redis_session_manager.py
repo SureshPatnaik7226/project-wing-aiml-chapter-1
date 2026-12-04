@@ -194,7 +194,6 @@ class TestRedisSessionManagerTTL:
         assert await mgr._client.ttl("session:sess-ttl-turn") == 3600
 
 
-@pytest.mark.asyncio
 class TestRedisSessionManagerRegistry:
     """Tests for registration in SessionManagerRegistry."""
 
