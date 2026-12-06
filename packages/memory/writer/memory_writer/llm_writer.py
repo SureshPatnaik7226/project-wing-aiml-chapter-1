@@ -142,3 +142,4 @@ class LLMMemoryWriter:
             logger.warning("LLMMemoryWriter: structured extraction failed, using fallback: %s", exc)
 
         return fallback
+

@@ -206,3 +206,4 @@ class TestHybridMemoryRetriever:
         retriever = MemoryRetrieverRegistry.get("hybrid", repository=InMemoryMemoryRepository())
         assert isinstance(retriever, HybridMemoryRetriever)
         MemoryRetrieverRegistry.reset()
+
