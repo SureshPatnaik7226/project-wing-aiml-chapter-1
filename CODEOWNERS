@@ -27,10 +27,10 @@
 
 # Personas, Runtime & Tools (C1, C2, C3, C4)
 /packages/personas/registry/        @owner-persona-registry
-/packages/personas/runtime/         @owner-runtime
-/packages/personas/context_builder/ @SureshPatnaik7226 @owner-runtime @owner-memory-retriever
+/packages/personas/runtime/         @SureshPatnaik7226
+/packages/personas/context_builder/ @SureshPatnaik7226 @owner-memory-retriever
 /packages/personas/tools_core/      @owner-tools-core
-/packages/personas/tools_impl/      @owner-tools-impl
+/packages/personas/tools_impl/      @SureshPatnaik7226
 
 # Safety & Approvals (D1, D2)
 /packages/safety/risk_classifier/   @tejrai07
@@ -38,8 +38,8 @@
 
 # Cross-Surface Memory (E1, E2, E3)
 /packages/memory/store/             @owner-memory-store
-/packages/memory/writer/            @owner-memory-writer
-/packages/memory/retriever/         @owner-memory-retriever
+/packages/memory/writer/            @SureshPatnaik7226
+/packages/memory/retriever/         @SureshPatnaik7226
 
 # Transparency, Logging & Evals (F1, F2, F3)
 /packages/transparency/routing_log/ @aroosahoda
