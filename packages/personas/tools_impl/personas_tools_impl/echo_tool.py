@@ -12,7 +12,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from contracts.models import ToolSpec
 from personas_tools_core.registry import ToolRegistry
@@ -67,6 +67,14 @@ GITHUB_PR_TOOL_SPEC = ToolSpec(
             "body": {
                 "type": "string",
                 "description": "Detailed markdown description for the Pull Request.",
+            },
+            "surface": {
+                "type": "string",
+                "description": "Originating surface (e.g. 'Telegram', 'Slack', 'CLI').",
+            },
+            "user_id": {
+                "type": "string",
+                "description": "Canonical user ID (e.g. 'usr-telegram-42') for PR attribution.",
             },
         },
         "required": ["title"],
@@ -189,6 +197,7 @@ def _execute_live_github_api_pr(
     body: str,
     token: str,
     api_url: str = "https://api.github.com",
+    commit_message: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Interacts with GitHub REST API to create a branch, commit a patch, and open a PR."""
     headers = {
@@ -226,7 +235,7 @@ def _execute_live_github_api_pr(
         encoded_content = base64.b64encode(content_bytes).decode("ascii")
         content_payload = json.dumps(
             {
-                "message": f"Apply patch for {title}",
+                "message": commit_message or f"Apply patch for {title}",
                 "content": encoded_content,
                 "branch": branch,
             }
@@ -272,13 +281,17 @@ def github_pr_handler(
     patch: str = "",
     base: str = "main",
     body: str = "",
+    surface: str = "",
+    user_id: str = "",
+    require_credentials: bool = False,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """GitHub PR tool handler implementing branch creation, patch commit, and PR opening.
 
-    Connects with GitHub App/REST API when GITHUB_TOKEN or GITHUB_APP_TOKEN is configured.
-    Falls back deterministically to offline simulated PR mode when no credentials are present,
-    ensuring compliance with ADR-006 and core offline test invariants.
+    Connects with GitHub App/REST API when GITHUB_TOKEN, GITHUB_APP_TOKEN, or a
+    linked per-user PAT is configured. Falls back deterministically to offline
+    simulated PR mode when no credentials are present (unless
+    ``require_credentials=True`` or ``GITHUB_REQUIRE_CREDENTIALS=1``).
     """
     resolved_repo = repo or os.getenv(
         "GITHUB_REPOSITORY", "TeamElabsWork/project-wing-aiml-chapter-1"
@@ -295,8 +308,36 @@ def github_pr_handler(
         f"{resolved_patch or 'No patch body provided.'}"
     )
 
-    token = os.getenv("GITHUB_TOKEN") or os.getenv("GITHUB_APP_TOKEN")
+    attribution_parts: List[str] = []
+    if surface:
+        attribution_parts.append(f"Surface: {surface}")
+    if user_id:
+        attribution_parts.append(f"User: {user_id}")
+    if attribution_parts:
+        resolved_body = f"{resolved_body}\n\n---\n" + " | ".join(attribution_parts)
+
+    commit_msg = f"Apply patch for {resolved_title}"
+    if attribution_parts:
+        commit_msg = f"{commit_msg} [{', '.join(attribution_parts)}]"
+
+    strict_auth = require_credentials or (
+        os.getenv("GITHUB_REQUIRE_CREDENTIALS", "").strip().lower() in ("1", "true", "yes")
+    )
+
+    token: Optional[str] = None
+    if user_id:
+        from personas_tools_impl.github_credentials import GitHubCredentialStore
+
+        token = GitHubCredentialStore().resolve_token(user_id)
+    if not token:
+        token = os.getenv("GITHUB_TOKEN") or os.getenv("GITHUB_APP_TOKEN")
+
     api_url = os.getenv("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+
+    if strict_auth and not token:
+        raise PermissionError(
+            "GitHub credentials are required but GITHUB_TOKEN / GITHUB_APP_TOKEN is unset."
+        )
 
     if token:
         try:
@@ -309,8 +350,11 @@ def github_pr_handler(
                 body=resolved_body,
                 token=token,
                 api_url=api_url,
+                commit_message=commit_msg,
             )
         except Exception as e:
+            if strict_auth:
+                raise RuntimeError(f"GitHub API request failed: {e}") from e
             logger.warning(
                 "GitHub API request failed with %s. Falling back to simulated PR.", str(e)
             )
