@@ -10,10 +10,10 @@
 # IMPORTANT:
 # Schema changes in /packages/contracts affect all modules and require review
 # from the lead orchestrator and dependent module owners before merging!
-/packages/contracts/                @lead-orchestrator @owner-router @owner-runtime @owner-gateway @owner-memory-store
+/packages/contracts/                @lead-orchestrator @SureshPatnaik7226 @owner-runtime @owner-gateway @owner-memory-store
 
 # Surface Adapters (A1, A2)
-/packages/surfaces/telegram_slack/  @owner-surfaces-chat
+/packages/surfaces/telegram_slack/  @SureshPatnaik7226
 /packages/surfaces/cli/             @tejrai07
 
 # Gateway & Identity (A3, A4)
@@ -22,13 +22,13 @@
 
 # Routing & Session (B1, B2, B3)
 /packages/routing/surface_policy/   @tejrai07
-/packages/routing/router/           @owner-router
+/packages/routing/router/           @SureshPatnaik7226
 /packages/routing/session/          @tejrai07
 
 # Personas, Runtime & Tools (C1, C2, C3, C4)
 /packages/personas/registry/        @owner-persona-registry
 /packages/personas/runtime/         @owner-runtime
-/packages/personas/context_builder/ @owner-runtime @owner-memory-retriever
+/packages/personas/context_builder/ @SureshPatnaik7226 @owner-runtime @owner-memory-retriever
 /packages/personas/tools_core/      @owner-tools-core
 /packages/personas/tools_impl/      @owner-tools-impl
 
