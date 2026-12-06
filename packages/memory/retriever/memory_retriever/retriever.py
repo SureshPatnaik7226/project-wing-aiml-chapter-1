@@ -89,6 +89,9 @@ class MemoryRetrieverRegistry:
 
     @classmethod
     def register_defaults(cls) -> None:
+        from memory_retriever.hybrid import HybridMemoryRetriever
+
         cls.register("stub", lambda **kwargs: StubMemoryRetriever(**kwargs))
+        cls.register("hybrid", lambda **kwargs: HybridMemoryRetriever(**kwargs))
         cls.register("default", lambda **kwargs: StubMemoryRetriever(**kwargs))
         cls.register("unset", lambda **kwargs: StubMemoryRetriever(**kwargs))

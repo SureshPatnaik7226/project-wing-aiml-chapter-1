@@ -98,6 +98,9 @@ class MemoryWriterRegistry:
 
     @classmethod
     def register_defaults(cls) -> None:
+        from memory_writer.llm_writer import LLMMemoryWriter
+
         cls.register("stub", lambda **kwargs: StubMemoryWriter(**kwargs))
+        cls.register("llm", lambda **kwargs: LLMMemoryWriter(**kwargs))
         cls.register("default", lambda **kwargs: StubMemoryWriter(**kwargs))
         cls.register("unset", lambda **kwargs: StubMemoryWriter(**kwargs))
